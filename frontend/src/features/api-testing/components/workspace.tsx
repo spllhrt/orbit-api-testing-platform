@@ -1,0 +1,19 @@
+"use client";
+
+import { useState } from "react";
+
+const methods = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
+type RequestTab = "Params" | "Headers" | "Body";
+
+export function Workspace({ user }: { user: { username: string; email: string } }) {
+  const [method, setMethod] = useState<(typeof methods)[number]>("GET");
+  const [tab, setTab] = useState<RequestTab>("Params");
+  const [responseTab, setResponseTab] = useState<"Body" | "Headers">("Body");
+  return <main className="workspace-shell">
+    <aside className="workspace-sidebar"><div className="workspace-label">YOUR WORKSPACE</div><div className="workspace-user"><span className="avatar-mark">{user.username.slice(0, 1).toUpperCase()}</span><span><b>{user.username}</b><small>{user.email}</small></span><span className="chevron">⌄</span></div><div className="sidebar-section"><span className="sidebar-title">COLLECTIONS</span><p className="sidebar-empty">No collections yet</p><p className="sidebar-hint">Collections are coming soon.</p></div><div className="sidebar-section saved-section"><span className="sidebar-title">SAVED REQUESTS</span><p className="sidebar-empty">Nothing saved yet</p></div><div className="sidebar-bottom"><span className="workspace-indicator" />Private workspace</div></aside>
+    <section className="workspace-main"><header className="workspace-heading"><div><p className="eyebrow">PRIVATE WORKSPACE</p><h1>Request workspace</h1><p>Build and inspect API requests in one focused space.</p></div><div className="user-pill"><span className="avatar-mark">{user.username.slice(0, 1).toUpperCase()}</span><span>{user.username}</span></div></header>
+      <div className="request-panel"><div className="panel-title"><div><span className="panel-kicker">REQUEST</span><h2>New request</h2></div><span className="coming-badge">EXECUTION COMING SOON</span></div><div className="request-bar"><select aria-label="HTTP method" value={method} onChange={(event) => setMethod(event.target.value as (typeof methods)[number])}>{methods.map((value) => <option key={value}>{value}</option>)}</select><input aria-label="Request URL" placeholder="Enter a URL to get started" /><button type="button" disabled title="Request execution is not available yet">Send <span>↗</span></button></div><div className="request-tabs" role="tablist" aria-label="Request configuration">{(["Params", "Headers", "Body"] as const).map((item) => <button type="button" key={item} role="tab" aria-selected={tab === item} className={tab === item ? "active" : ""} onClick={() => setTab(item)}>{item}</button>)}</div><div className="request-empty"><div className="empty-symbol">{tab === "Params" ? "?" : tab === "Headers" ? "≡" : "{}"}</div><strong>{tab === "Body" ? "Request body editor is coming soon" : `${tab} editor is coming soon`}</strong><span>Request configuration will be available in a future phase.</span></div><p className="send-note"><span>i</span> Sending requests is not available yet. No request has been sent.</p></div>
+      <div className="response-panel"><div className="response-heading"><div><span className="panel-kicker">RESPONSE</span><h2>Response viewer</h2></div><span className="response-pending">Waiting for a request</span></div><div className="response-meta"><span>Status <b>—</b></span><span>Time <b>—</b></span><span>Size <b>—</b></span></div><div className="response-tabs" role="tablist" aria-label="Response view">{(["Body", "Headers"] as const).map((item) => <button key={item} role="tab" type="button" aria-selected={responseTab === item} className={responseTab === item ? "active" : ""} onClick={() => setResponseTab(item)}>{item}</button>)}</div><div className="response-empty"><span className="response-icon">{responseTab === "Body" ? "{ }" : "≡"}</span><strong>No response to display</strong><span>Response {responseTab.toLowerCase()} and details will appear here after a request is sent.</span></div></div>
+    </section>
+  </main>;
+}
