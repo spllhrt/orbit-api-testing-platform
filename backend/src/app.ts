@@ -4,6 +4,7 @@ import cors from "cors";
 import express from "express";
 import { errorHandler } from "./middleware/error-handler.js";
 import authRoutes from "./modules/auth/auth.routes.js";
+import requestExecutionRoutes from "./modules/request-execution/request-execution.routes.js";
 
 export const app = express();
 
@@ -13,13 +14,14 @@ app.use(
     credentials: true,
   }),
 );
-app.use(express.json({ limit: "10kb" }));
 app.use(cookieParser());
 
 app.get("/api/health", (_request, response) => {
   response.json({ success: true, message: "API server is running." });
 });
 
+app.use("/api/requests", requestExecutionRoutes);
+app.use(express.json({ limit: "10kb" }));
 app.use("/api/auth", authRoutes);
 
 app.use((_request, response) => {
