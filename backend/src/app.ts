@@ -5,6 +5,7 @@ import express from "express";
 import { errorHandler } from "./middleware/error-handler.js";
 import authRoutes from "./modules/auth/auth.routes.js";
 import requestExecutionRoutes from "./modules/request-execution/request-execution.routes.js";
+import collectionsRoutes from "./modules/collections/collections.routes.js";
 
 export const app = express();
 
@@ -21,6 +22,7 @@ app.get("/api/health", (_request, response) => {
 });
 
 app.use("/api/requests", requestExecutionRoutes);
+app.use("/api/collections", collectionsRoutes);
 app.use(express.json({ limit: "10kb" }));
 app.use("/api/auth", authRoutes);
 
