@@ -1,0 +1,27 @@
+model Collection {
+  id        String         @id @default(uuid()) @db.Uuid
+  name      String         @db.VarChar(100)
+  description String?      @db.VarChar(500)
+  userId    String         @db.Uuid
+  createdAt DateTime       @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime       @updatedAt @db.Timestamptz(6)
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  requests  SavedRequest[]
+
+  @@index([userId, updatedAt])
+}
+
+model SavedRequest {
+  id           String     @id @default(uuid()) @db.Uuid
+  name         String     @db.VarChar(100)
+  method       String     @db.VarChar(10)
+  url          String     @db.VarChar(2048)
+  headers      Json       @default("{}")
+  body         String?
+  collectionId String     @db.Uuid
+  createdAt    DateTime   @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime   @updatedAt @db.Timestamptz(6)
+  collection   Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([collectionId, updatedAt])
+}

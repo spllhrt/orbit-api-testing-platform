@@ -23,6 +23,13 @@ export class ApiRequestError extends Error {
   }
 }
 
+export class ApiRequestTimeoutError extends Error {
+  constructor() {
+    super("The request timed out while waiting for the Orbit API server.");
+    this.name = "ApiRequestTimeoutError";
+  }
+}
+
 function getApiUrl(): string {
   const apiUrl = process.env.NEXT_PUBLIC_API_URL;
   if (!apiUrl) {
@@ -47,7 +54,10 @@ export async function apiRequest<T>(
       headers,
       credentials: "include",
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) {
+      throw new ApiRequestTimeoutError();
+    }
     throw new Error("Unable to reach the API server. Check your connection and try again.");
   }
 
