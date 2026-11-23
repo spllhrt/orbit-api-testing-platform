@@ -1,9 +1,13 @@
 ﻿"use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { ApiRequestError, ApiRequestTimeoutError, type ApiFieldError } from "@/services/api-client";
 import { executeApiRequest } from "../api-testing.api";
 import type { ApiResponseDetails, ExecuteRequestPayload, HttpMethod, RequestKeyValue } from "../api-testing.types";
+import { CollectionsSidebar } from "@/features/collections/components/collections-sidebar";
+import { createSavedRequest, updateSavedRequest } from "@/features/collections/collections.api";
+import type { CollectionSummary, SavedRequestSummary } from "@/features/collections/collections.types";
+import { SaveRequestDialog } from "@/features/collections/components/save-request-dialog";
 import { RequestEditor } from "./request-editor";
 import { ResponseViewer } from "./response-viewer";
 
@@ -11,6 +15,24 @@ type RequestFailure = { message: string; details?: ApiFieldError[] };
 
 function makeRows(): RequestKeyValue[] {
   return [{ id: 0, key: "", value: "" }];
+}
+
+function makeEditorSnapshot(
+  method: HttpMethod,
+  url: string,
+  params: RequestKeyValue[],
+  headers: RequestKeyValue[],
+  body: string,
+  name: string,
+): string {
+  return JSON.stringify({
+    method,
+    url,
+    params: params.map(({ key, value }) => [key, value]),
+    headers: headers.map(({ key, value }) => [key, value]),
+    body,
+    name,
+  });
 }
 
 function getRequestFailure(error: unknown): RequestFailure {
@@ -91,6 +113,150 @@ export function Workspace({ user }: { user: { username: string; email: string } 
   const [isSending, setIsSending] = useState(false);
   const [response, setResponse] = useState<ApiResponseDetails | null>(null);
   const [requestError, setRequestError] = useState<RequestFailure | null>(null);
+  const [requestName, setRequestName] = useState("");
+  const [selectedCollectionId, setSelectedCollectionId] = useState<string | null>(null);
+  const [savedEditorSnapshot, setSavedEditorSnapshot] = useState(() =>
+    makeEditorSnapshot("GET", "", makeRows(), makeRows(), "", ""),
+  );
+  const [collections, setCollections] = useState<CollectionSummary[]>([]);
+  const [collectionsLoading, setCollectionsLoading] = useState(true);
+  const [collectionsFailed, setCollectionsFailed] = useState(false);
+  const [selectedSavedRequest, setSelectedSavedRequest] = useState<{ collectionId: string; requestId: string } | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [isSaveDialogOpen, setIsSaveDialogOpen] = useState(false);
+  const [saveDialogError, setSaveDialogError] = useState<string | null>(null);
+  const [saveFeedback, setSaveFeedback] = useState<{ type: "success" | "error"; message: string } | null>(null);
+  const [collectionRefresh, setCollectionRefresh] = useState<{ collectionId: string; revision: number } | null>(null);
+  const currentEditorSnapshot = makeEditorSnapshot(method, url, params, headers, body, requestName);
+  const hasUnsavedChanges = currentEditorSnapshot !== savedEditorSnapshot;
+
+  const handleCollectionsStateChange = useCallback((items: CollectionSummary[], loading: boolean, failed: boolean) => {
+    setCollections(items);
+    setCollectionsLoading(loading);
+    setCollectionsFailed(failed);
+    setSelectedSavedRequest((current) => current && !items.some((collection) => collection.id === current.collectionId) ? null : current);
+    setSelectedCollectionId((current) => current && !items.some((collection) => collection.id === current) ? null : current);
+  }, []);
+
+  function makeSavePayload(): ExecuteRequestPayload | null {
+    try {
+      return buildRequest(method, url, params, headers, body);
+    } catch (error) {
+      setSaveFeedback({ type: "error", message: error instanceof Error ? error.message : "Check the request details and try again." });
+      return null;
+    }
+  }
+
+  async function persistSavedRequest(collectionId: string, isUpdate: boolean) {
+    const payload = makeSavePayload();
+    if (!payload) return;
+    const name = requestName.trim();
+    if (!name) {
+      setSaveFeedback({ type: "error", message: "Enter a name for this request before saving." });
+      return;
+    }
+
+    setIsSaving(true);
+    setSaveDialogError(null);
+    setSaveFeedback(null);
+    try {
+      const saved = isUpdate && selectedSavedRequest
+        ? await updateSavedRequest(collectionId, selectedSavedRequest.requestId, {
+            name,
+            ...payload,
+            body: payload.body ?? null,
+          })
+        : await createSavedRequest(collectionId, { name, ...payload });
+      setSelectedSavedRequest({ collectionId, requestId: saved.id });
+      setSelectedCollectionId(collectionId);
+      setRequestName(saved.name);
+      setSavedEditorSnapshot(makeEditorSnapshot(method, url, params, headers, body, saved.name));
+      setIsSaveDialogOpen(false);
+      setSaveFeedback({ type: "success", message: isUpdate ? "Saved request updated." : "Request saved to collection." });
+      setCollectionRefresh((current) => ({ collectionId, revision: (current?.revision ?? 0) + 1 }));
+    } catch (error) {
+      const message = error instanceof ApiRequestError && error.status === 401
+        ? "Your session has expired. Sign in again to save requests."
+        : error instanceof Error ? error.message : "Could not save this request. Try again.";
+      if (isUpdate) setSaveFeedback({ type: "error", message });
+      else setSaveDialogError(message);
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  function handleSaveClick() {
+    setSaveFeedback(null);
+    if (selectedSavedRequest) {
+      void persistSavedRequest(selectedSavedRequest.collectionId, true);
+      return;
+    }
+    if (collectionsLoading) {
+      setSaveFeedback({ type: "error", message: "Collections are still loading. Try again in a moment." });
+      return;
+    }
+    if (collectionsFailed) {
+      setSaveFeedback({ type: "error", message: "Could not load your collections. Retry from the sidebar before saving." });
+      return;
+    }
+    if (!makeSavePayload()) return;
+    if (!requestName.trim()) {
+      setSaveFeedback({ type: "error", message: "Enter a name for this request before saving." });
+      return;
+    }
+    setSaveDialogError(null);
+    setIsSaveDialogOpen(true);
+  }
+
+  function handleLoadSavedRequest(_collection: CollectionSummary, saved: SavedRequestSummary) {
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(saved.url);
+    } catch {
+      setSaveFeedback({ type: "error", message: "This saved request has an invalid URL and could not be loaded." });
+      return;
+    }
+    const loadedParams = Array.from(parsedUrl.searchParams.entries()).map(([key, value], id) => ({ id, key, value }));
+    parsedUrl.search = "";
+    const loadedHeaders = Object.entries(saved.headers ?? {}).map(([key, value], id) => ({ id, key, value }));
+    const editorUrl = parsedUrl.toString();
+    const paramRows = loadedParams.length ? loadedParams : makeRows();
+    const headerRows = loadedHeaders.length ? loadedHeaders : makeRows();
+    setMethod(saved.method);
+    setUrl(editorUrl);
+    setParams(paramRows);
+    setHeaders(headerRows);
+    setBody(saved.body ?? "");
+    setRequestName(saved.name);
+    setSelectedSavedRequest({ collectionId: saved.collectionId, requestId: saved.id });
+    setSelectedCollectionId(saved.collectionId);
+    setSavedEditorSnapshot(makeEditorSnapshot(saved.method, editorUrl, paramRows, headerRows, saved.body ?? "", saved.name));
+    setResponse(null);
+    setRequestError(null);
+    setSaveFeedback({ type: "success", message: `Loaded “${saved.name}” into the editor.` });
+  }
+
+  function handleNewRequest() {
+    if (isSaving || isSending) return;
+    if (hasUnsavedChanges && !window.confirm("Discard the unsaved editor changes and start a new request? The saved request will remain unchanged.")) {
+      return;
+    }
+
+    const emptyParams = makeRows();
+    const emptyHeaders = makeRows();
+    setMethod("GET");
+    setUrl("");
+    setParams(emptyParams);
+    setHeaders(emptyHeaders);
+    setBody("");
+    setRequestName("");
+    setSelectedSavedRequest(null);
+    setSavedEditorSnapshot(makeEditorSnapshot("GET", "", emptyParams, emptyHeaders, "", ""));
+    setResponse(null);
+    setRequestError(null);
+    setSaveFeedback(null);
+    setSaveDialogError(null);
+  }
 
   async function handleSend() {
     setRequestError(null);
@@ -122,8 +288,11 @@ export function Workspace({ user }: { user: { username: string; email: string } 
           <span><b>{user.username}</b><small>{user.email}</small></span>
           <span className="chevron">⌄</span>
         </div>
-        <div className="sidebar-section"><span className="sidebar-title">COLLECTIONS</span><p className="sidebar-empty">No collections yet</p><p className="sidebar-hint">Collections are coming soon.</p></div>
-        <div className="sidebar-section saved-section"><span className="sidebar-title">SAVED REQUESTS</span><p className="sidebar-empty">Nothing saved yet</p></div>
+        <CollectionsSidebar
+          onSelectSavedRequest={handleLoadSavedRequest}
+          onCollectionsStateChange={handleCollectionsStateChange}
+          refreshEvent={collectionRefresh}
+        />
         <div className="sidebar-bottom"><span className="workspace-indicator" />Private workspace</div>
       </aside>
       <section className="workspace-main">
@@ -142,11 +311,30 @@ export function Workspace({ user }: { user: { username: string; email: string } 
           setHeaders={setHeaders}
           body={body}
           onBodyChange={setBody}
+          requestName={requestName}
+          onRequestNameChange={setRequestName}
+          hasUnsavedChanges={hasUnsavedChanges}
+          onNewRequest={handleNewRequest}
           isSending={isSending}
+          isSaving={isSaving}
+          saveLabel={selectedSavedRequest ? "Update saved" : "Save new"}
+          saveFeedback={saveFeedback}
           onSend={() => void handleSend()}
+          onSave={handleSaveClick}
         />
         <ResponseViewer response={response} isLoading={isSending} error={requestError} />
       </section>
+      {isSaveDialogOpen && (
+        <SaveRequestDialog
+          requestName={requestName.trim() || "Untitled request"}
+          collections={collections}
+          preferredCollectionId={selectedCollectionId}
+          isSaving={isSaving}
+          error={saveDialogError}
+          onClose={() => { if (!isSaving) setIsSaveDialogOpen(false); }}
+          onSave={(collectionId) => void persistSavedRequest(collectionId, false)}
+        />
+      )}
     </main>
   );
 }

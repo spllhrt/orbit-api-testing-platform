@@ -16,8 +16,16 @@ type RequestEditorProps = {
   setHeaders: Dispatch<SetStateAction<RequestKeyValue[]>>;
   body: string;
   onBodyChange: (body: string) => void;
+  requestName: string;
+  onRequestNameChange: (name: string) => void;
+  hasUnsavedChanges: boolean;
+  onNewRequest: () => void;
   isSending: boolean;
+  isSaving: boolean;
+  saveLabel: string;
+  saveFeedback: { type: "success" | "error"; message: string } | null;
   onSend: () => void;
+  onSave: () => void;
 };
 
 const sensitiveName = /(authorization|cookie|token|secret|api[-_]?key|password)/i;
@@ -96,7 +104,8 @@ function KeyValueRows({
 
 export function RequestEditor({
   method, onMethodChange, url, onUrlChange, params, setParams, headers, setHeaders,
-  body, onBodyChange, isSending, onSend,
+  body, onBodyChange, requestName, onRequestNameChange, hasUnsavedChanges, onNewRequest, isSending, isSaving,
+  saveLabel, saveFeedback, onSend, onSave,
 }: RequestEditorProps) {
   const [tab, setTab] = useState<RequestTab>("Params");
 
@@ -104,8 +113,37 @@ export function RequestEditor({
     <div className="request-panel">
       <div className="panel-title">
         <div><span className="panel-kicker">REQUEST</span><h2>New request</h2></div>
-        <span className="coming-badge request-ready-badge">LIVE EXECUTION</span>
+        <div className="request-heading-actions">
+          <button
+            type="button"
+            className="new-request-button"
+            onClick={onNewRequest}
+            disabled={isSending || isSaving}
+            aria-label={hasUnsavedChanges ? "New Request; current editor has unsaved changes" : "New Request"}
+          >
+            + New Request{hasUnsavedChanges ? " (unsaved)" : ""}
+          </button>
+          <span className="coming-badge request-ready-badge">LIVE EXECUTION</span>
+        </div>
       </div>
+      <div className="request-name-row">
+        <label htmlFor="request-name">REQUEST NAME</label>
+        <input
+          id="request-name"
+          value={requestName}
+          maxLength={100}
+          onChange={(event) => onRequestNameChange(event.target.value)}
+          placeholder="Untitled request"
+        />
+        <button type="button" className="request-save-button" onClick={onSave} disabled={isSaving}>
+          {isSaving ? "Saving…" : saveLabel}
+        </button>
+      </div>
+      {saveFeedback && (
+        <p className={`request-save-feedback request-save-${saveFeedback.type}`} role={saveFeedback.type === "error" ? "alert" : "status"}>
+          {saveFeedback.message}
+        </p>
+      )}
       <form className="request-bar" onSubmit={(event) => { event.preventDefault(); onSend(); }}>
         <select aria-label="HTTP method" value={method} onChange={(event) => onMethodChange(event.target.value as HttpMethod)}>
           {HTTP_METHODS.map((value) => <option key={value} value={value}>{value}</option>)}
